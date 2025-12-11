@@ -4,14 +4,40 @@ using System.Data.SQLite;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Configuration;
 
 namespace DatabaseLibrary
 {
     public static class Database
     {
-        // DB file next to executable to avoid unexpected working directory issues
-        private static readonly string dbFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app.db");
-        private static readonly string connectionString = $"Data Source={dbFile};Version=3;";
+        // --- NEW: читаємо з конфіга ---
+        private static readonly string dbFile;
+        private static readonly string connectionString;
+
+        // Статичний конструктор замість статичних readonly
+        static Database()
+        {
+            // зчитуємо ім'я файлу БД
+            string fileFromConfig = ConfigurationManager.AppSettings["DbFileName"];
+            if (string.IsNullOrWhiteSpace(fileFromConfig))
+                fileFromConfig = "app.db";
+
+            // генеруємо шлях
+            dbFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, fileFromConfig);
+
+            // читаємо конекшн
+            string connFromConfig = ConfigurationManager.ConnectionStrings["MainDb"]?.ConnectionString;
+
+            if (!string.IsNullOrWhiteSpace(connFromConfig))
+            {
+                connectionString = connFromConfig.Replace("{AppDir}", AppDomain.CurrentDomain.BaseDirectory);
+            }
+            else
+            {
+                // fallback
+                connectionString = $"Data Source={dbFile};Version=3;";
+            }
+        }
 
         // === Ініціалізація бази ===
         public static void Init()
@@ -30,7 +56,6 @@ namespace DatabaseLibrary
                     conn.Open();
                     EnableForeignKeys(conn);
 
-                    // Users table
                     const string createUsers = @"
                         CREATE TABLE IF NOT EXISTS Users (
                             ID INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -42,7 +67,6 @@ namespace DatabaseLibrary
                         );";
                     ExecuteNonQuery(conn, createUsers);
 
-                    // Services table: create if not exists (price as REAL)
                     if (!TableExists(conn, "Services"))
                     {
                         const string createServices = @"
@@ -54,7 +78,6 @@ namespace DatabaseLibrary
                         ExecuteNonQuery(conn, createServices);
                     }
 
-                    // Ensure admin exists
                     const string checkAdmin = "SELECT COUNT(*) FROM Users WHERE role='admin';";
                     using (var cmd = new SQLiteCommand(checkAdmin, conn))
                     {
@@ -79,12 +102,9 @@ namespace DatabaseLibrary
             }
             catch (Exception ex)
             {
-                // keep full info for logs/debug
                 throw new Exception("Помилка ініціалізації БД: " + ex.ToString());
             }
         }
-
-        // === HELPERS ===
 
         private static void EnableForeignKeys(SQLiteConnection conn)
         {
@@ -289,7 +309,6 @@ namespace DatabaseLibrary
             }
         }
 
-        // Accept numeric price (recommended)
         public static void AddService(string name, decimal? price)
         {
             try
@@ -311,7 +330,6 @@ namespace DatabaseLibrary
             }
         }
 
-        // Overload: accept UI string and try to parse (safe)
         public static void AddService(string name, string priceText)
         {
             decimal? price = ParseNullableDecimal(priceText);
@@ -340,7 +358,6 @@ namespace DatabaseLibrary
             }
         }
 
-        // Overload for UI string input
         public static void UpdateService(int id, string name, string priceText)
         {
             decimal? price = ParseNullableDecimal(priceText);
@@ -369,13 +386,12 @@ namespace DatabaseLibrary
             if (string.IsNullOrWhiteSpace(text)) return null;
             if (decimal.TryParse(text, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.CurrentCulture, out decimal v))
                 return v;
-            // fallback: try invariant culture
+
             if (decimal.TryParse(text, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v))
                 return v;
-            return null; // if cannot parse, treat as NULL
-        }
 
-        // === PASSWORD HELPERS ===
+            return null;
+        }
 
         public static string HashPassword(string password, string salt)
         {
@@ -394,8 +410,6 @@ namespace DatabaseLibrary
             return Convert.ToBase64String(saltBytes);
         }
 
-        // === ОБНОВЛЕННЯ ПАРОЛЯ ПО EMAIL ===
-        // Додаємо у DatabaseLibrary.Database
         public static bool UpdatePasswordByEmail(string email, string newPassword)
         {
             try
@@ -403,7 +417,6 @@ namespace DatabaseLibrary
                 using var conn = new SQLiteConnection(connectionString);
                 conn.Open();
 
-                // Генеруємо нову сіль та хеш
                 string salt = GenerateSalt();
                 string hashedPassword = HashPassword(newPassword, salt);
 
@@ -414,14 +427,12 @@ namespace DatabaseLibrary
                 cmd.Parameters.AddWithValue("@Email", email);
 
                 int rowsAffected = cmd.ExecuteNonQuery();
-                return rowsAffected > 0; // повертає true якщо оновлено хоча б один рядок
+                return rowsAffected > 0;
             }
             catch
             {
-                return false; // у разі помилки повертаємо false
+                return false;
             }
         }
-
-
     }
 }

@@ -1,16 +1,36 @@
 ﻿using System;
 using System.Data;
+using System.IO;
 using Microsoft.Data.Sqlite;
+using System.Configuration; // Для читання app.config
 
 namespace DatabaseClass
 {
     public static class TGdatabase
     {
-        private static readonly string connectionString = "Data Source=orders.db";
+        private static readonly string dbFile;
+        private static readonly string connectionString;
+
+        static TGdatabase()
+        {
+            // Читаємо ім'я файлу бази з appSettings
+            string dbFileName = ConfigurationManager.AppSettings["DbFileName"] ?? "orders.db";
+
+            // Читаємо рядок підключення з connectionStrings
+            string rawConnectionString = ConfigurationManager.ConnectionStrings["MainDb"]?.ConnectionString
+                                         ?? $"Data Source={dbFileName}";
+
+            // Замінюємо {AppDir} на шлях до папки додатку
+            string appDir = AppDomain.CurrentDomain.BaseDirectory;
+            connectionString = rawConnectionString.Replace("{AppDir}", appDir);
+
+            dbFile = Path.Combine(appDir, dbFileName);
+        }
 
         // Ініціалізація бази
         public static void Init()
         {
+            // Microsoft.Data.Sqlite автоматично створює файл при підключенні, додаткового CreateFile не потрібно
             using (var connection = new SqliteConnection(connectionString))
             {
                 connection.Open();

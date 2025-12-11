@@ -1,34 +1,50 @@
 ﻿using System;
 using System.Data;
 using System.Data.SQLite;
+using System.Configuration; // Для читання конфіга
+using System.IO;
 
 namespace DatabaseClass
 {
     public static class TelephoniaDatabase
     {
-        private static string dbFile = "telephonia.db";
-        private static string connectionString = $"Data Source={dbFile};Version=3;";
+        private static readonly string dbFile;
+        private static readonly string connectionString;
+
+        static TelephoniaDatabase()
+        {
+            // Читаємо значення з appSettings
+            string dbFileName = ConfigurationManager.AppSettings["DbFileName"] ?? "telephonia.db";
+
+            // Якщо в connectionStrings є {AppDir}, замінюємо на шлях до папки додатку
+            string rawConnectionString = ConfigurationManager.ConnectionStrings["MainDb"]?.ConnectionString ?? $"Data Source={dbFileName};Version=3;";
+
+            string appDir = AppDomain.CurrentDomain.BaseDirectory;
+            connectionString = rawConnectionString.Replace("{AppDir}", appDir);
+
+            dbFile = Path.Combine(appDir, dbFileName);
+        }
 
         public static void Init()
         {
-            if (!System.IO.File.Exists(dbFile))
+            if (!File.Exists(dbFile))
                 SQLiteConnection.CreateFile(dbFile);
 
             using (var conn = new SQLiteConnection(connectionString))
             {
                 conn.Open();
                 string sql = @"
-                CREATE TABLE IF NOT EXISTS Telephonia (
-                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    FullName TEXT,
-                    PhoneNumber TEXT,
-                    Location TEXT,
-                    Sub_Location TEXT,
-                    Notes TEXT,
-                    Answered TEXT,
-                    CallDate DATE
-                );
-            ";
+                    CREATE TABLE IF NOT EXISTS Telephonia (
+                        Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        FullName TEXT,
+                        PhoneNumber TEXT,
+                        Location TEXT,
+                        Sub_Location TEXT,
+                        Notes TEXT,
+                        Answered TEXT,
+                        CallDate DATE
+                    );
+                ";
                 new SQLiteCommand(sql, conn).ExecuteNonQuery();
             }
         }
@@ -69,7 +85,6 @@ namespace DatabaseClass
             }
         }
 
-        // 🔥 МЕТОД ЯКОГО НЕ ВИСТАЧАЛО — Ось він!
         public static DataTable FilterAnswered(string city, DateTime start, DateTime end)
         {
             try
